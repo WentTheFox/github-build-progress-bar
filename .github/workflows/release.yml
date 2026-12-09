@@ -1,9 +1,11 @@
 name: Release
 
 # release-please keeps a "release PR" up to date on main (version bump +
-# CHANGELOG). Merging that PR creates the tag and GitHub release, and the
-# package job below attaches the store zips to it. Everything is built from
-# the tagged commit, so the artifacts always match the release.
+# CHANGELOG). Merging that PR creates the tag and a *draft* GitHub release, and
+# the package job below attaches the store zips to it and publishes it.
+# Releases are immutable, so all assets must exist before publication; nothing
+# can be added or replaced afterwards. Everything is built from the tagged
+# commit, so the artifacts always match the release.
 on:
   push:
     branches: [main]
@@ -67,11 +69,20 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      - name: Attach packages to the release
+      - name: Attach packages to the draft release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.release-please.outputs.tag_name }}
         run: gh release upload "$TAG" dist/*.zip dist/SHA256SUMS.txt --clobber
+
+      # Publication is the point of no return: an immutable release's assets and
+      # tag are frozen, so this is the last step and it runs only after the zips
+      # and checksums are attached.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: gh release edit "$TAG" --draft=false --latest
 
       - name: Release summary
         if: always()
