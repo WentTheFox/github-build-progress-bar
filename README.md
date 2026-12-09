@@ -97,7 +97,7 @@ Both archives have `manifest.json` at the root, which is what both stores expect
 ### CI and releases
 
 - `.github/workflows/ci.yml` runs the tests, builds both zips on every push/PR, uploads them as the `store-packages` artifact, and lints the Firefox package with `web-ext`.
-- `.github/workflows/release.yml` runs [release-please](https://github.com/googleapis/release-please) on every push to `main`. It keeps a release PR up to date with the version bump and `CHANGELOG.md`. Merging that PR creates the tag and GitHub release; the same workflow then builds both store zips from the tagged commit, writes `SHA256SUMS.txt`, and attaches them to the release.
+- `.github/workflows/release.yml` runs [release-please](https://github.com/googleapis/release-please) on every push to `main`. It keeps a release PR up to date with the version bump and `CHANGELOG.md`. Merging that PR creates the tag and a draft GitHub release; the same workflow then builds both store zips from the tagged commit, writes `SHA256SUMS.txt`, attaches them to the draft, and publishes it. Releases are [immutable](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases), so nothing can be added or replaced after publication — a released zip always matches its tag.
 - `.github/dependabot.yml` keeps the SHA-pinned actions current.
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org/): `fix:` bumps the patch, `feat:` the minor (pre-1.0), and `feat!:` / `BREAKING CHANGE:` the major. Other types (`chore:`, `ci:`, `docs:`, `test:`) don't trigger a release.
