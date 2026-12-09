@@ -52,12 +52,21 @@
 .wrap {
   max-width: 1280px;
   margin: 0 auto;
-  padding: 16px 32px 0;
+  padding: 16px 32px 16px;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
   font-size: 12px;
   line-height: 1.5;
 }
-@media (max-width: 767px) { .wrap { padding: 12px 16px 0; } }
+@media (max-width: 767px) { .wrap { padding: 12px 16px 16px; } }
+/* Inserted next to the workflow graph inside the run page's own column:
+   match that column instead of re-centering with page padding. */
+:host([data-inline]) .wrap {
+  max-width: none;
+  padding: 0 0 16px;
+}
+@media (max-width: 767px) {
+  :host([data-inline]) .wrap { padding: 0 0 12px; }
+}
 .panel {
   --ghpb-color: var(--bgColor-neutral-emphasis, #818b98);
   border: 1px solid var(--borderColor-default, #d1d9e0);
@@ -352,6 +361,7 @@ button:focus-visible { outline: 2px solid var(--fgColor-accent, #0969da); outlin
     if (anchor === document.body) {
       anchor.appendChild(refs.host);
     } else if (anchor.getAttribute('aria-label') === 'Workflow run graph' && anchor.parentNode) {
+      refs.host.setAttribute('data-inline', '');
       anchor.parentNode.insertBefore(refs.host, anchor);
     } else {
       anchor.insertBefore(refs.host, anchor.firstChild);
