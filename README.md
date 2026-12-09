@@ -82,25 +82,23 @@ node scripts/build.mjs --version 1.2.3   # override the version
 
 Both archives have `manifest.json` at the root, which is what both stores expect. The Chrome build uses `background.service_worker`; the Firefox build uses an event page (`background.scripts`) and carries the Gecko id and `data_collection_permissions`.
 
-### CI
+### CI and releases
 
 - `.github/workflows/ci.yml` runs the tests, builds both zips on every push/PR, uploads them as the `store-packages` artifact, and lints the Firefox package with `web-ext`.
-- `.github/workflows/release.yml` runs on tags matching `v*` (or manually via *Run workflow*):
-  1. checks the tag matches `package.json` (e.g. tag `v1.2.3` ↔ version `1.2.3`),
-  2. runs the tests and builds both store zips,
-  3. uploads them as workflow artifacts,
-  4. creates a GitHub release with both zips attached and generated notes.
+- `.github/workflows/release.yml` runs [release-please](https://github.com/googleapis/release-please) on every push to `main`. It keeps a release PR up to date with the version bump and `CHANGELOG.md`. Merging that PR creates the tag and GitHub release; the same workflow then builds both store zips from the tagged commit, writes `SHA256SUMS.txt`, and attaches them to the release.
+- `.github/dependabot.yml` keeps the SHA-pinned actions current.
 
-To cut a release:
+Commits follow [Conventional Commits](https://www.conventionalcommits.org/): `fix:` bumps the patch, `feat:` the minor (pre-1.0), and `feat!:` / `BREAKING CHANGE:` the major. Other types (`chore:`, `ci:`, `docs:`, `test:`) don't trigger a release.
+
+Typical flow:
 
 ```bash
-npm version patch --no-git-tag-version   # or minor / major
-git commit -am "Release v$(node -p "require('./package.json').version")"
-git tag "v$(node -p "require('./package.json').version")"
-git push origin main --tags
+git commit -am "feat: show estimates on the workflow runs list"
+git push
+# release-please opens "chore(main): release 0.2.0" — review and merge it
 ```
 
-The workflow then produces the release. Publishing to the stores stays a manual upload (Chrome Web Store and AMO both accept the zips as-is); add their upload APIs to the workflow if you want that automated too.
+All actions are pinned to full commit SHAs with the release version in a comment; Dependabot updates the pins. Publishing to the stores stays a manual upload (Chrome Web Store and AMO both accept the zips as-is); add their upload APIs to the workflow if you want that automated too.
 
 ## Project layout
 
@@ -118,6 +116,8 @@ scripts/
   build.mjs                builds dist/chrome, dist/firefox and both zips
   make-icons.mjs           draws the icons without any dependency
 test/                      node:test suites for the parsers and estimator
+release-please-config.json versioning + changelog configuration
+.release-please-manifest.json  current released version
 ```
 
 ## Privacy

@@ -1,0 +1,15 @@
+version: 2
+
+# Actions are pinned to commit SHAs in the workflows; Dependabot keeps those
+# pins current and rewrites the "# vX.Y.Z" comments with the new version.
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "ci"
+    groups:
+      github-actions:
+        patterns: ["*"]
