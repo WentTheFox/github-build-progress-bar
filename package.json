@@ -1,0 +1,21 @@
+{
+  "name": "github-build-progress-bar",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Chrome/Firefox extension that estimates GitHub Actions progress from historical runtimes, plus the release pipeline that zips it for each store.",
+  "license": "MIT",
+  "author": "WentTheFox",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/WentTheFox/github-build-progress-bar.git"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "icons": "node scripts/make-icons.mjs",
+    "test": "node --test",
+    "build": "node scripts/build.mjs",
+    "release": "npm test && npm run build"
+  }
+}

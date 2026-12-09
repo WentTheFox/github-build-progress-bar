@@ -1,0 +1,47 @@
+{
+  "manifest_version": 3,
+  "name": "GitHub Actions Build Progress",
+  "short_name": "Actions Progress",
+  "version": "__VERSION__",
+  "description": "Estimated progress bar and ETA on GitHub Actions run pages, built from the runtimes of previous runs.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "actions-build-progress@wentthefox.dev",
+      "strict_min_version": "142.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
+  },
+  "permissions": ["storage"],
+  "host_permissions": ["https://github.com/*", "https://api.github.com/*"],
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://github.com/*/actions/runs/*"],
+      "js": ["lib/parse.js", "lib/estimate.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "action": {
+    "default_title": "GitHub Actions Build Progress — setup",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  }
+}

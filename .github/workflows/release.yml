@@ -1,0 +1,99 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to package (defaults to package.json)
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build store packages
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check tag matches package.json
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          pkg="$(node -p "require('./package.json').version")"
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$pkg" != "$tag" ]; then
+            echo "::error::Tag v${tag} does not match package.json version ${pkg}. Bump package.json before tagging."
+            exit 1
+          fi
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build Chrome and Firefox store zips
+        env:
+          VERSION: ${{ inputs.version }}
+        run: node scripts/build.mjs
+
+      - name: List packages
+        run: |
+          ls -l dist/*.zip
+          for zip in dist/*.zip; do
+            echo "== $zip"
+            unzip -l "$zip"
+          done
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: store-packages-${{ github.run_number }}
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Create or update GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME already exists, replacing assets."
+            gh release upload "$GITHUB_REF_NAME" dist/*.zip --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/*.zip \
+              --title "$GITHUB_REF_NAME" \
+              --generate-notes \
+              --verify-tag
+          fi
+
+      - name: Release summary
+        if: always()
+        run: |
+          {
+            echo "## Store packages"
+            echo
+            echo "| Browser | File |"
+            echo "| --- | --- |"
+            for zip in dist/*.zip; do
+              [ -f "$zip" ] || continue
+              name="$(basename "$zip")"
+              if [ "${name%-firefox.zip}" != "$name" ]; then browser="Firefox (AMO)"; else browser="Chrome Web Store"; fi
+              echo "| $browser | \`$name\` |"
+            done
+            echo
+            echo "Upload the Chrome zip to the Chrome Web Store developer dashboard and the Firefox zip to addons.mozilla.org."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md']
+  pull_request:
+    paths-ignore: ['**/*.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test and package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build Chrome and Firefox packages
+        run: node scripts/build.mjs
+
+      - name: Upload store packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: store-packages
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  lint-firefox:
+    name: Firefox manifest lint
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build Firefox package
+        run: node scripts/build.mjs
+
+      # Advisory: web-ext checks the manifest against AMO's rules. A warning is
+      # fine, an error fails the job so packaging problems surface before a tag.
+      - name: Validate with web-ext
+        run: npx --yes web-ext@latest lint --source-dir dist/firefox

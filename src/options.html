@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GitHub Actions Build Progress — Setup</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header class="hero">
+        <img class="logo" src="icons/icon-48.png" alt="" width="48" height="48" />
+        <div>
+          <h1>GitHub Actions Build Progress</h1>
+          <p class="lede">Estimated progress bars and ETAs on GitHub Actions run pages.</p>
+        </div>
+      </header>
+
+      <section class="card status-card">
+        <div class="status-head">
+          <span class="dot" id="status-dot"></span>
+          <strong id="status-title">Ready to use</strong>
+          <button type="button" id="skip-token" class="link-button">Continue without a token</button>
+        </div>
+
+        <dl class="status-list">
+          <div>
+            <dt>Live job data</dt>
+            <dd><span class="pill ok">Your GitHub session</span></dd>
+          </div>
+          <div>
+            <dt>Runtime history</dt>
+            <dd><span class="pill" id="mode-pill">Public API · 60/hour</span></dd>
+          </div>
+        </dl>
+
+        <p class="hint" id="status-hint">
+          Works out of the box on public repositories. A token makes estimates better and adds private repositories.
+        </p>
+      </section>
+
+      <details class="card token-card" id="token-card" open>
+        <summary>
+          <span class="summary-text">Connect a GitHub token <span class="optional">optional</span></span>
+          <span class="chevron" aria-hidden="true"></span>
+        </summary>
+
+        <div class="token-body">
+          <p class="token-intro">
+            A token raises the history budget from 60 to 5,000 requests per hour, unlocks private repositories and
+            gives per-job runtimes instead of whole-run totals. Takes about a minute.
+          </p>
+
+          <div class="button-row">
+            <a
+              class="button primary"
+              id="create-fine"
+              href="https://github.com/settings/personal-access-tokens/new"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Create fine-grained token
+            </a>
+            <a
+              class="button"
+              id="create-classic"
+              href="https://github.com/settings/tokens/new"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Create classic token
+            </a>
+          </div>
+          <p class="hint" id="create-hint">
+            The page opens with the name, a 90-day expiry and the <code>Actions: read</code> permission already
+            filled in. For private repositories choose <em>Only select repositories</em> and pick them; public
+            repositories work without selecting anything.
+          </p>
+
+          <label for="token">Paste the token</label>
+          <div class="input-row">
+            <input
+              type="password"
+              id="token"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="github_pat_… or ghp_…"
+            />
+            <button type="button" id="save-token" class="primary">Save &amp; test</button>
+            <button type="button" id="remove-token" class="secondary" hidden>Remove</button>
+          </div>
+          <p id="token-status" class="status" role="status"></p>
+          <p class="hint">Stored only in this browser profile, and only sent to api.github.com.</p>
+        </div>
+      </details>
+
+      <section class="card">
+        <h2>Settings</h2>
+        <form id="settings">
+          <div class="field switch">
+            <label for="enabled">
+              <input type="checkbox" id="enabled" />
+              <span>Show the progress bar on run pages</span>
+            </label>
+          </div>
+
+          <div class="grid">
+            <div class="field">
+              <label for="depth">Runs to learn from</label>
+              <input type="number" id="depth" min="1" max="10" step="1" />
+              <p class="hint">More runs smooth out flaky timings but cost more requests. 5 is a good default.</p>
+            </div>
+            <div class="field">
+              <label for="pollSeconds">Refresh interval (seconds)</label>
+              <input type="number" id="pollSeconds" min="5" max="120" step="1" />
+              <p class="hint">How often the bar updates while a run is open. The live job list is free to refresh.</p>
+            </div>
+          </div>
+
+          <div class="actions">
+            <button type="submit" class="primary">Save settings</button>
+            <button type="button" id="clear-cache" class="secondary">Clear cached history</button>
+            <span id="save-status" class="status" role="status"></span>
+          </div>
+        </form>
+      </section>
+
+      <section class="card about">
+        <h2>How the estimate works</h2>
+        <ul>
+          <li>Live job statuses come from the same endpoints the Actions UI uses, through your browser session.</li>
+          <li>Runtimes are the median of each job in previous successful runs of the same workflow and branch.</li>
+          <li>Finished jobs count as 100 %, running jobs as elapsed ÷ expected, queued jobs as 0 %.</li>
+          <li>Jobs are weighted by expected duration and the total is calibrated against past whole-run durations.</li>
+          <li>Nothing leaves your browser except requests to github.com and api.github.com.</li>
+        </ul>
+      </section>
+    </main>
+
+    <script src="options.js"></script>
+  </body>
+</html>
