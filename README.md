@@ -135,7 +135,7 @@ release-please-config.json versioning + changelog configuration
 
 ## Privacy
 
-The extension talks only to `github.com` (same-origin reads, with your cookies) and `api.github.com` (runtimes). Nothing else, no analytics, no remote config. The optional token never leaves your browser except in the `Authorization` header of `api.github.com` requests.
+The extension talks only to `github.com` (same-origin reads, with your cookies) and `api.github.com` (runtimes). Nothing else, no analytics, no remote config. The optional token never leaves your browser except in the `Authorization` header of `api.github.com` requests. The full policy is in [PRIVACY.md](PRIVACY.md).
 
 ## Limitations
 
