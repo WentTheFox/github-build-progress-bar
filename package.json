@@ -1,6 +1,6 @@
 {
   "name": "github-build-progress-bar",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Chrome/Firefox extension that estimates GitHub Actions progress from historical runtimes, plus the release pipeline that zips it for each store.",
   "license": "MIT",
