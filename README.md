@@ -16,6 +16,18 @@ Build progress  62%  est.          ~4m 12s left   8/14 jobs
 - Stays hidden for a run if you dismiss it, and follows client-side navigation between runs.
 - Works on private repositories without a token, because the live job data is read through the same endpoints the GitHub UI uses (your browser session, no API quota).
 
+## Screenshots
+
+![Estimated progress bar on a live run](store/screenshots/01-progress.png)
+
+The details panel breaks the estimate down per job:
+
+![Per-job breakdown](store/screenshots/02-details.png)
+
+First-run setup, with prefilled token links:
+
+![Setup page](store/screenshots/03-options.png)
+
 ## Install
 
 ### Chrome / Edge
@@ -116,6 +128,7 @@ scripts/
   build.mjs                builds dist/chrome, dist/firefox and both zips
   make-icons.mjs           draws the icons without any dependency
 test/                      node:test suites for the parsers and estimator
+store/screenshots/         store listing images (1280x800 PNG)
 release-please-config.json versioning + changelog configuration
 .release-please-manifest.json  current released version
 ```
