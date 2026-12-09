@@ -30,17 +30,23 @@ First-run setup, with prefilled token links:
 
 ## Install
 
-### Chrome / Edge
+- **Chrome / Edge:** [Chrome Web Store](https://chromewebstore.google.com/detail/keohkhmokbkcpdckcmpemlbgpcejcmfj) (item ID `keohkhmokbkcpdckcmpemlbgpcejcmfj`)
+- **Firefox:** [addons.mozilla.org](https://addons.mozilla.org/en-GB/firefox/addon/github-actions-build-progress/)
+
+### Unpacked / development builds
+
+Chrome / Edge:
 
 1. `npm run build` (or download `github-build-progress-bar-<version>-chrome.zip` from a release and unzip it).
 2. Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked** and pick `dist/chrome`.
 3. The setup page opens on install. No token is needed; you can close it and start browsing.
 
-### Firefox
+Firefox:
 
 1. `npm run build`, then go to `about:debugging#/runtime/this-firefox`.
 2. Click **Load Temporary Add-on** and select `dist/firefox/manifest.json`.
-3. For a permanent install, sign the Firefox zip on [addons.mozilla.org](https://addons.mozilla.org/developers/) and install the resulting XPI.
+3. For a permanent install, use the addons.mozilla.org listing above, or sign the zip on [addons.mozilla.org/developers](https://addons.mozilla.org/developers/) yourself.
+
 
 ## How the estimate works
 
