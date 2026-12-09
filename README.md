@@ -94,6 +94,32 @@ node scripts/build.mjs --version 1.2.3   # override the version
 
 Both archives have `manifest.json` at the root, which is what both stores expect. The Chrome build uses `background.service_worker`; the Firefox build uses an event page (`background.scripts`) and carries the Gecko id and `data_collection_permissions`.
 
+### Building for review
+
+addons.mozilla.org asks for the add-on source together with every version ([source code submission](https://extensionworkshop.com/documentation/publish/source-code-submission/)). Every GitHub release includes the automatic *Source code (zip)* archive of its tag, which is exactly what to upload, for example for `v0.2.1`:
+
+```
+https://github.com/WentTheFox/github-build-progress-bar/archive/refs/tags/v0.2.1.zip
+```
+
+The package is unminified source; the only file the build generates is `manifest.json`, rendered from `src/manifest.firefox.json` with the version from `package.json`. To reproduce the submitted build:
+
+```bash
+unzip github-build-progress-bar-0.2.1.zip     # archive root is github-build-progress-bar-0.2.1/
+cd github-build-progress-bar-0.2.1
+node scripts/build.mjs                        # same as npm run build
+```
+
+Requirements: any operating system, Node 18 or newer. There are no dependencies and no lockfile, so `npm install` is not needed. Releases are built with Node 22 on `ubuntu-latest`; a rebuild with Node 24.21.0 on Windows produced a byte-identical zip.
+
+`dist/firefox/` then holds the 12 files that make up the submitted package, and `dist/github-build-progress-bar-0.2.1-firefox.zip` should match the release asset byte for byte. Compare it against `SHA256SUMS.txt` from the same release:
+
+```bash
+sha256sum dist/github-build-progress-bar-0.2.1-firefox.zip
+```
+
+The zip writer uses fixed timestamps and sorted entries, so the checksum is stable across machines and operating systems. `npm run icons` regenerates `src/icons/*.png` from `scripts/make-icons.mjs` if you want to verify them; the build copies the committed PNGs.
+
 ### CI and releases
 
 - `.github/workflows/ci.yml` runs the tests, builds both zips on every push/PR, uploads them as the `store-packages` artifact, and lints the Firefox package with `web-ext`.
