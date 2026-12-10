@@ -3,13 +3,13 @@
 A Chrome + Firefox extension that puts a Bamboo-style progress bar on GitHub Actions run pages. It learns how long each job of a workflow usually takes from previous runs, combines that with the live job list, and shows an estimated percentage and time remaining.
 
 ```
-Build progress  62%  est.          ~4m 12s left   8/14 jobs
+Build progress  62%                ~4m 12s left   8/14 jobs
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━──────────────
 ```
 
 ## What it does
 
-- Injects a progress bar above the job graph on `/owner/repo/actions/runs/<id>` and on individual job pages.
+- Puts the progress bar in the run page's sticky sidebar, under "Run details", so it stays visible while the logs scroll (and above the job graph when there is no sidebar, e.g. on narrow screens).
 - Shows the estimated percentage, ETA, and how many jobs are done.
 - "Details" expands a per-job breakdown: expected duration, current progress and history match.
 - Handles queued runs ("Waiting for a runner"), matrix jobs, reusable workflows and reruns.
@@ -61,9 +61,9 @@ The estimator (`src/lib/estimate.js`) then:
 
 1. Gives every job an expected duration: median of its own history, then the median of its base name (`test (ubuntu)` → `test`), then the median of all jobs, then a 45 s default.
 2. Weights jobs by that duration, so a 20-minute job moves the bar more than a 30-second one.
-3. Counts finished jobs as 100 %, running jobs as `elapsed / expected` (capped at 97 %), queued jobs as 0 %.
-4. Calibrates the total against the median wall-clock duration of past runs, which absorbs queueing and parallelism.
-5. Stretches the expected total if a run overruns, so the ETA stays finite instead of sitting at 0 s.
+3. Counts finished jobs as 100 %, running jobs as `elapsed / expected` (capped at 97 %), queued jobs as 0 %, and converts the weighted work that is left into wall-clock seconds using the median duration of past runs (which absorbs queueing and parallelism).
+4. Never reports less time remaining than the longest running job still needs, so one slow job at the end of a wide matrix cannot be hidden by the many short jobs that already finished.
+5. Derives the percentage from that same remaining time, so the bar, the ETA and the expected total always agree, and stretches the expected total if a run overruns instead of pinning the ETA to 0 s.
 
 Skipped and cancelled jobs are given a negligible weight so they do not make a run jump to 100 %.
 
@@ -173,4 +173,4 @@ The extension talks only to `github.com` (same-origin reads, with your cookies) 
 
 - The estimate is statistical: brand-new workflows and jobs run for the first time fall back to a default, so the first bar is rough until history exists.
 - GitHub's Actions UI is not a stable API. The parsers target the current markup and the extension falls back to the public API when it cannot read a page; if GitHub changes the UI, `src/lib/parse.js` is the only file that needs attention.
-- Progress is capped just below 100 % while the run is in progress, so a bar sitting at 97 % for a while is expected, not stuck.
+- Progress is capped just below 100 % while the run is in progress (the percentage is floored, so it reads 99 % at most), and the ETA never drops below what the longest running job still needs, so a bar sitting at 99 % while a long job finishes is expected rather than a stalled calculation.

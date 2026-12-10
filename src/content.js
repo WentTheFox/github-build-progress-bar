@@ -25,6 +25,7 @@
     runId: '',
     attempt: 1,
     runCreatedAt: null,
+    runUpdatedAt: null,
     workflowHref: null,
     jobGroupsUrl: null,
     pageParsed: false,
@@ -36,7 +37,6 @@
     historyNote: '',
     historyWarning: '',
     seen: new Map(),
-    percent: 0,
     settings: { enabled: true, pollSeconds: 15 },
     timer: null,
     busy: false,
@@ -67,6 +67,41 @@
 @media (max-width: 767px) {
   :host([data-inline]) .wrap { padding: 0 0 12px; }
 }
+/* Placed in the run page's sticky sidebar, under "Run details". */
+:host([data-sidebar]) {
+  display: block;
+  /* Line up with the sidebar links rather than the partial's outer box. */
+  margin: 0 8px 16px;
+  background: var(--bgColor-default, #ffffff);
+}
+:host([data-sidebar]) .wrap {
+  max-width: none;
+  padding: 0;
+}
+/* The sidebar is ~300px wide, so stack the lines instead of squeezing them
+   into one row. The sidebar pane is sticky and scrolls by itself, so the panel
+   must not add a second scrollbar. */
+:host([data-sidebar]) .panel { position: relative; }
+:host([data-sidebar]) .head {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  padding-right: 20px;
+}
+:host([data-sidebar]) .title { flex: 1 1 100%; }
+:host([data-sidebar]) .spacer { display: none; }
+:host([data-sidebar]) .meta {
+  flex-basis: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  white-space: normal;
+}
+:host([data-sidebar]) .meta button { padding-left: 0; }
+:host([data-sidebar]) .close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
 .panel {
   --ghpb-color: var(--bgColor-neutral-emphasis, #818b98);
   border: 1px solid var(--borderColor-default, #d1d9e0);
@@ -84,15 +119,6 @@
 .head { display: flex; align-items: center; gap: 8px; }
 .title { font-weight: 600; }
 .pct { font-weight: 600; font-variant-numeric: tabular-nums; min-width: 3.2em; }
-.est {
-  font-size: 10px;
-  font-weight: 500;
-  color: var(--fgColor-muted, #59636e);
-  border: 1px solid var(--borderColor-muted, #d1d9e0);
-  border-radius: 4px;
-  padding: 0 4px;
-  line-height: 14px;
-}
 .spacer { flex: 1 1 auto; }
 .meta {
   display: flex;
@@ -254,6 +280,17 @@ button:focus-visible { outline: 2px solid var(--fgColor-accent, #0969da); outlin
     );
   }
 
+  /**
+   * The run page's right-hand sidebar: a sticky PageLayout pane whose last
+   * section is "Run details". There is usually free space below it, and the
+   * pane is already sticky, so the bar goes there without extra positioning.
+   */
+  function sidebarAnchor() {
+    const partial = document.querySelector('react-partial[partial-name="actions-run-jobs-list"]');
+    if (!partial || !partial.parentNode) return null;
+    return partial;
+  }
+
   function el(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -274,8 +311,7 @@ button:focus-visible { outline: 2px solid var(--fgColor-accent, #0969da); outlin
     const head = el('div', 'head');
     const title = el('span', 'title', 'Build progress');
     const pct = el('span', 'pct', '–');
-    const estBadge = el('span', 'est', 'est.');
-    estBadge.title = 'Estimated from previous runs of this workflow';
+    pct.title = 'Estimated from previous runs of this workflow';
     const spacer = el('span', 'spacer');
 
     const meta = el('span', 'meta');
@@ -290,7 +326,7 @@ button:focus-visible { outline: 2px solid var(--fgColor-accent, #0969da); outlin
     close.setAttribute('aria-label', 'Hide progress bar for this run');
 
     meta.append(eta, jobsChip, toggle, close);
-    head.append(title, pct, estBadge, spacer, meta);
+    head.append(title, pct, spacer, meta);
 
     const track = el('div', 'track');
     track.setAttribute('role', 'progressbar');
@@ -357,6 +393,14 @@ button:focus-visible { outline: 2px solid var(--fgColor-accent, #0969da); outlin
     if (state.ui && document.contains(state.ui.host)) return state.ui;
     state.ui = null;
     const refs = buildUi();
+
+    const sidebar = sidebarAnchor();
+    if (sidebar) {
+      refs.host.setAttribute('data-sidebar', '');
+      sidebar.parentNode.insertBefore(refs.host, sidebar.nextSibling);
+      return refs;
+    }
+
     const anchor = anchorForUi();
     if (anchor === document.body) {
       anchor.appendChild(refs.host);
@@ -409,7 +453,8 @@ button:focus-visible { outline: 2px solid var(--fgColor-accent, #0969da); outlin
     }
     refs.panel.setAttribute('data-state', uiState);
 
-    const pct = Math.round(result.percent * 100);
+    // Floor, so a running run capped just below 100 shows 99 rather than 100.
+    const pct = Math.floor(result.percent * 100);
     const waiting = !completed && result.state === 'queued';
     const indeterminate = result.indeterminate || waiting;
 
@@ -575,14 +620,25 @@ button:focus-visible { outline: 2px solid var(--fgColor-accent, #0969da); outlin
     if (state.history && Date.now() - state.historyAt < HISTORY_TTL_MS) return;
     if (state.historyRetryAt && Date.now() < state.historyRetryAt) return;
 
-    const response = await send({ type: 'get-history', owner: state.owner, repo: state.repo, runId: state.runId, force: false });
+    const response = await send({
+      type: 'get-history',
+      owner: state.owner,
+      repo: state.repo,
+      runId: state.runId,
+      attempt: state.attempt,
+      force: false
+    });
     if (response && response.ok) {
       state.history = response.history;
       state.historyAt = Date.now();
       state.historyNote = historyNoteFor(response);
       state.historyWarning = (response.history && response.history.warning) || '';
       if (response.run) {
-        if (response.run.created_at) state.runCreatedAt = Date.parse(response.run.created_at) || state.runCreatedAt;
+        // run_started_at tracks the current attempt; created_at does not move
+        // on a rerun.
+        const startedAt = response.run.run_started_at || response.run.created_at;
+        if (startedAt) state.runCreatedAt = Date.parse(startedAt) || state.runCreatedAt;
+        if (response.run.updated_at) state.runUpdatedAt = Date.parse(response.run.updated_at) || state.runUpdatedAt;
         if (response.run.run_attempt) state.attempt = response.run.run_attempt;
       }
       return;
@@ -714,11 +770,10 @@ button:focus-visible { outline: 2px solid var(--fgColor-accent, #0969da); outlin
       jobs: buildJobInputs(),
       history: state.history,
       runCreatedAt: state.runCreatedAt,
+      runUpdatedAt: state.runUpdatedAt,
       now: Date.now()
     });
 
-    state.percent = Math.max(state.percent, state.estimate.percent);
-    state.estimate.percent = state.percent;
     render();
   }
 
@@ -746,6 +801,7 @@ button:focus-visible { outline: 2px solid var(--fgColor-accent, #0969da); outlin
     state.runId = match.runId;
     state.attempt = 1;
     state.runCreatedAt = null;
+    state.runUpdatedAt = null;
     state.workflowHref = null;
     state.jobGroupsUrl = null;
     state.pageParsed = false;
@@ -757,7 +813,6 @@ button:focus-visible { outline: 2px solid var(--fgColor-accent, #0969da); outlin
     state.historyNote = '';
     state.historyWarning = '';
     state.seen = new Map();
-    state.percent = 0;
     state.estimate = null;
     state.hiddenForRun = readSession(sessionKey('hidden')) === '1' ? state.runId : null;
     teardownUi();

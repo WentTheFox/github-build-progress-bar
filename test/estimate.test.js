@@ -15,7 +15,7 @@ function run(jobs, history, extra) {
         jobs,
         history,
         now: NOW,
-        runCreatedAt: new Date(NOW - 10 * 60 * 1000).toISOString()
+        runCreatedAt: new Date(NOW).toISOString()
       },
       extra || {}
     )
@@ -76,6 +76,17 @@ test('a completed run is 100%', () => {
   assert.equal(result.remainingSeconds, 0);
 });
 
+test('a completed run reports its duration, not its age', () => {
+  const result = run(
+    [{ key: 'a', name: 'build', status: 'completed', conclusion: 'success' }],
+    { jobs: { build: [120] }, totals: [120] },
+    { runCreatedAt: iso(10 * 60 * 1000), runUpdatedAt: iso(8 * 60 * 1000) }
+  );
+
+  assert.equal(result.state, 'completed');
+  assert.equal(result.elapsedSeconds, 120);
+});
+
 test('queued runs have no progress but a sane expectation', () => {
   const result = run(
     [
@@ -118,7 +129,8 @@ test('unknown jobs use the global median, then the default', () => {
 test('running jobs never reach 100% and the ETA stays finite when overdue', () => {
   const result = run(
     [{ key: 'a', name: 'slow', status: 'in_progress', startedAt: iso(300 * 1000) }],
-    { jobs: { slow: [100] }, totals: [100] }
+    { jobs: { slow: [100] }, totals: [100] },
+    { runCreatedAt: iso(300 * 1000) }
   );
 
   assert.equal(result.jobs[0].progress, estimate.DEFAULTS.runningCap);
@@ -141,11 +153,58 @@ test('skipped jobs barely affect the bar', () => {
 });
 
 test('elapsed time is taken from the run creation time', () => {
-  const result = run([{ key: 'a', name: 'build', status: 'in_progress', startedAt: iso(60 * 1000) }], {
-    jobs: { build: [120] },
-    totals: [120]
-  });
+  const result = run(
+    [{ key: 'a', name: 'build', status: 'in_progress', startedAt: iso(60 * 1000) }],
+    { jobs: { build: [120] }, totals: [120] },
+    { runCreatedAt: iso(600 * 1000) }
+  );
   assert.equal(result.elapsedSeconds, 600);
+});
+
+test('a single long job in a parallel matrix keeps the ETA and percent honest', () => {
+  // 99 cells of a 7 minute matrix finished, one is half way: almost all of the
+  // weighted work is done, but there are still 3.5 minutes of wall clock left.
+  const jobs = [];
+  for (let i = 0; i < 99; i += 1) {
+    jobs.push({ key: 'cell ' + i, name: 'test (ubuntu, ' + i + ')', status: 'completed', conclusion: 'success' });
+  }
+  jobs.push({ key: 'last', name: 'deploy', status: 'in_progress', startedAt: iso(210 * 1000) });
+
+  const result = run(
+    jobs,
+    { jobs: { 'test (ubuntu)': [420], deploy: [420] }, totals: [480] },
+    { runCreatedAt: iso(270 * 1000) }
+  );
+
+  assert.equal(result.remainingSeconds, 210);
+  assert.ok(Math.abs(result.percent - (1 - 210 / 480)) < 0.01, 'percent follows the remaining wall clock');
+  assert.ok(result.percent < 0.97, 'the bar must not race ahead of the remaining time');
+});
+
+test('percent, ETA and expected total always agree', () => {
+  const scenarios = [
+    [
+      [
+        { key: 'a', name: 'build', status: 'completed', conclusion: 'success' },
+        { key: 'b', name: 'test', status: 'in_progress', startedAt: iso(60 * 1000) }
+      ],
+      { jobs: { build: [120], test: [120] }, totals: [240] }
+    ],
+    [
+      [{ key: 'a', name: 'slow', status: 'in_progress', startedAt: iso(300 * 1000) }],
+      { jobs: { slow: [100] }, totals: [100] }
+    ],
+    [
+      [{ key: 'a', name: 'build', status: 'queued' }],
+      { jobs: { build: [90] }, totals: [100] }
+    ]
+  ];
+
+  for (const [jobs, history] of scenarios) {
+    const result = run(jobs, history);
+    const fromTotal = 1 - result.remainingSeconds / result.expectedTotalSeconds;
+    assert.ok(Math.abs(result.percent - fromTotal) < 0.02, 'percent should come from the shown ETA');
+  }
 });
 
 test('formatDuration is compact and stable', () => {

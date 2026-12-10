@@ -10,10 +10,12 @@
  *    median of its base name, then the median of all jobs, then a default);
  *  - finished jobs count as 100%, running jobs as elapsed/expected capped just
  *    below 1, queued jobs as 0%;
- *  - the run's progress is the duration-weighted mean of those, so a 20 minute
- *    job moves the bar more than a 30 second one;
- *  - the total is scaled towards the median wall-clock length of past runs,
- *    which also absorbs queue time and parallelism.
+ *  - the duration-weighted mean of those gives the work still to do, which is
+ *    converted to wall-clock seconds with the median length of past runs (that
+ *    total already absorbs queueing and jobs running in parallel);
+ *  - the ETA is never shorter than the longest running job still needs, and
+ *    the percentage is derived from the same remaining time, so the bar, the
+ *    percentage and the ETA cannot contradict each other.
  */
 (function (root, factory) {
   const api = factory();
@@ -112,6 +114,7 @@
    * @param {Array} input.jobs
    * @param {object} [input.history]
    * @param {string|number} [input.runCreatedAt]
+   * @param {string|number} [input.runUpdatedAt]
    * @param {string} [input.runStatus]
    * @param {number} [input.now]
    * @param {object} [input.defaults]
@@ -120,7 +123,7 @@
     const options = Object.assign({}, DEFAULTS, (input && input.defaults) || {});
     const now = input && input.now ? input.now : Date.now();
     const runCreatedAt = toMillis(input && input.runCreatedAt);
-    const runElapsed = runCreatedAt != null ? Math.max(0, (now - runCreatedAt) / 1000) : null;
+    const runUpdatedAt = toMillis(input && input.runUpdatedAt);
 
     const rawJobs = Array.isArray(input && input.jobs) ? input.jobs : [];
     const history = (input && input.history) || null;
@@ -165,6 +168,17 @@
         ? 'running'
         : 'queued';
 
+    // For a finished run the elapsed time is its duration, not the age since it
+    // started: a completed run viewed hours later must not read "Completed in
+    // 3h". Reruns keep the original created_at, so updated_at is the end.
+    let runElapsed = null;
+    if (runCreatedAt != null) {
+      const end = state === 'completed' && runUpdatedAt != null && runUpdatedAt > runCreatedAt
+        ? runUpdatedAt
+        : now;
+      runElapsed = Math.max(0, (end - runCreatedAt) / 1000);
+    }
+
     if (!jobs.length) {
       return {
         state,
@@ -180,32 +194,15 @@
       };
     }
 
-    const weights = jobs.map((job) => {
-      if (job.skipped) return 2;
-      return job.expectedSeconds;
-    });
-    const weightSum = weights.reduce((a, b) => a + b, 0) || 1;
-
-    let expectedTotal = median((history && history.totals) || []);
-    if (expectedTotal != null) {
-      // Blend the job-sum and the observed wall clock: the latter includes
-      // queueing and parallelism, the former keeps jobs proportional.
-      const scale = clamp(expectedTotal / weightSum, 0.5, 2);
-      for (let i = 0; i < weights.length; i += 1) weights[i] *= scale;
-    } else {
-      expectedTotal = weightSum * 1.25;
-    }
-
-    if (runElapsed != null && state !== 'completed' && runElapsed > expectedTotal) {
-      // The run is taking longer than past ones. Keep the ETA finite instead of
-      // pinning it to zero while the bar sits at its cap.
-      expectedTotal = runElapsed * 1.1;
-    }
-
+    const weights = jobs.map((job) => (job.skipped ? 2 : job.expectedSeconds));
     const weightTotal = weights.reduce((a, b) => a + b, 0) || 1;
-    let achieved = 0;
-    let remaining = 0;
 
+    // The wall clock of past runs already accounts for queueing and for jobs
+    // running in parallel, which a plain sum of job durations cannot.
+    let expectedTotal = median((history && history.totals) || []);
+    if (expectedTotal == null) expectedTotal = weightTotal * 1.25;
+
+    let achieved = 0;
     const detailed = jobs.map((job, i) => {
       let progress;
       if (job.status === 'completed') {
@@ -222,18 +219,41 @@
         progress = 0;
       }
 
-      const weight = weights[i];
-      achieved += weight * progress;
-      remaining += weight * (1 - progress);
+      achieved += weights[i] * progress;
 
       return Object.assign({}, job, {
-        weight,
+        weight: weights[i],
         progress,
-        expectedPercent: weight / weightTotal
+        expectedPercent: weights[i] / weightTotal
       });
     });
 
-    let percent = achieved / weightTotal;
+    // Share of the weighted work that is done. Uniform rescaling cancels out,
+    // so this stays proportional even with very wide parallel matrices.
+    const ratio = achieved / weightTotal;
+
+    // A wide matrix finishes most of its weighted work early while one long
+    // job is still running, so the weighted remainder alone would race the bar
+    // to 99%. The longest running job always needs at least its own remaining
+    // time, and that is a hard floor for the ETA.
+    let criticalSeconds = 0;
+    for (const job of detailed) {
+      if (job.status !== 'in_progress') continue;
+      const left = job.elapsedSeconds == null
+        ? job.expectedSeconds * (1 - job.progress)
+        : job.expectedSeconds - job.elapsedSeconds;
+      if (left > criticalSeconds) criticalSeconds = left;
+    }
+
+    let remaining = Math.max((1 - ratio) * expectedTotal, criticalSeconds);
+    remaining = Math.max(0, remaining);
+
+    // If the run is already past its expected length, stretch the total instead
+    // of pinning the ETA to zero, and keep the percentage consistent with it.
+    const clock = state === 'running' && runElapsed != null ? runElapsed : 0;
+    expectedTotal = Math.max(expectedTotal, clock + remaining);
+
+    let percent = expectedTotal > 0 ? 1 - remaining / expectedTotal : 0;
     if (state === 'completed') percent = 1;
     else percent = clamp(percent, 0, options.overallCap);
 

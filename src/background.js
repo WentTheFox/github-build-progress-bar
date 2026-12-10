@@ -197,8 +197,11 @@ function slimRun(run) {
 const runInfoCache = new Map();
 const RUN_INFO_TTL_MS = 60 * 60 * 1000;
 
-async function getRunInfo(owner, repo, runId) {
-  const key = owner + '/' + repo + '#' + runId;
+async function getRunInfo(owner, repo, runId, attempt) {
+  const attemptNumber = Number(attempt) > 0 ? Math.floor(Number(attempt)) : null;
+  // A rerun keeps the run id but gets a new attempt and a new started_at, so
+  // the attempt is part of the cache key instead of trusting stale metadata.
+  const key = owner + '/' + repo + '#' + runId + (attemptNumber ? '#' + attemptNumber : '');
   const hit = runInfoCache.get(key);
   if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.run;
 
@@ -221,7 +224,10 @@ async function getRunInfo(owner, repo, runId) {
 
   let run;
   try {
-    run = await apiFetch('/repos/' + owner + '/' + repo + '/actions/runs/' + runId);
+    const path = attemptNumber
+      ? '/repos/' + owner + '/' + repo + '/actions/runs/' + runId + '/attempts/' + attemptNumber
+      : '/repos/' + owner + '/' + repo + '/actions/runs/' + runId;
+    run = await apiFetch(path);
   } catch (err) {
     if (err instanceof Failure && /not-found|forbidden|bad-token/.test(err.reason)) {
       store[key] = { at: Date.now(), error: err.reason, message: err.message };
@@ -290,7 +296,7 @@ async function refreshHistory(message) {
   const settings = await getSettings();
   if (!settings.enabled) return { ok: false, reason: 'disabled', error: 'The extension is disabled.' };
 
-  const run = await getRunInfo(owner, repo, runId);
+  const run = await getRunInfo(owner, repo, runId, message && message.attempt);
   const cacheKey = [owner, repo, run.workflow_id, run.head_branch || '', run.event || '', settings.depth].join('|');
   const cache = await loadCache();
   const cached = cache[cacheKey];
@@ -324,8 +330,11 @@ async function refreshHistory(message) {
       }
       for (const [name, seconds] of Object.entries(perRun)) addSample(jobs, name, seconds);
 
-      if (past.created_at && past.updated_at) {
-        const total = (Date.parse(past.updated_at) - Date.parse(past.created_at)) / 1000;
+      // run_started_at follows the current attempt, while created_at stays at
+      // the original run: a rerun would otherwise look hours old.
+      const startedAt = past.run_started_at || past.created_at;
+      if (startedAt && past.updated_at) {
+        const total = (Date.parse(past.updated_at) - Date.parse(startedAt)) / 1000;
         if (Number.isFinite(total) && total > 0) totals.push(Math.round(total));
       }
     } catch (err) {

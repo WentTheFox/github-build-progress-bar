@@ -131,7 +131,7 @@
           <li>Live job statuses come from the same endpoints the Actions UI uses, through your browser session.</li>
           <li>Runtimes are the median of each job in previous successful runs of the same workflow and branch.</li>
           <li>Finished jobs count as 100 %, running jobs as elapsed ÷ expected, queued jobs as 0 %.</li>
-          <li>Jobs are weighted by expected duration and the total is calibrated against past whole-run durations.</li>
+          <li>The weighted work that is left is converted to wall-clock time with past run durations, and the ETA never drops below what the longest running job still needs.</li>
           <li>Nothing leaves your browser except requests to github.com and api.github.com.</li>
         </ul>
       </section>
