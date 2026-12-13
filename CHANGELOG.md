@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0](https://github.com/WentTheFox/github-build-progress-bar/compare/v0.3.0...v0.4.0) (2026-12-13)
+
+
+### Features
+
+* estimate parallel jobs by critical path and tick ETA per second ([161c67f](https://github.com/WentTheFox/github-build-progress-bar/commit/161c67f1b9732e0419482fa38455606d45224447))
+
+
+### Bug Fixes
+
+* show the bar after client-side navigation to a run page ([5ea8c7d](https://github.com/WentTheFox/github-build-progress-bar/commit/5ea8c7dcf6792cd8456dd6768439e8bd9a34ea34))
+
 ## [0.3.0](https://github.com/WentTheFox/github-build-progress-bar/compare/v0.2.1...v0.3.0) (2026-12-10)
 
 
