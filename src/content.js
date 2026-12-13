@@ -81,25 +81,32 @@
   max-width: none;
   padding: 0;
 }
-/* The sidebar is ~300px wide, so stack the lines instead of squeezing them
-   into one row. The sidebar pane is sticky and scrolls by itself, so the panel
-   must not add a second scrollbar. */
-:host([data-sidebar]) .panel { position: relative; }
+/* The sidebar is ~300px wide: title and percentage share the first line and
+   the ETA, job count and Details button share the second, so the collapsed
+   panel stays two lines tall with room for all three meta items. The sidebar
+   pane is sticky and scrolls by itself, so the panel must not add a second
+   scrollbar. */
+:host([data-sidebar]) .panel { position: relative; padding: 8px 10px 10px; }
 :host([data-sidebar]) .head {
   flex-wrap: wrap;
-  row-gap: 2px;
+  row-gap: 3px;
+  column-gap: 8px;
   padding-right: 20px;
 }
-:host([data-sidebar]) .title { flex: 1 1 100%; }
+:host([data-sidebar]) .title { flex: 0 1 auto; }
 :host([data-sidebar]) .spacer { display: none; }
 :host([data-sidebar]) .meta {
   flex-basis: 100%;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
   white-space: normal;
 }
-:host([data-sidebar]) .meta button { padding-left: 0; }
+:host([data-sidebar]) .pct:empty,
+:host([data-sidebar]) .eta:empty,
+:host([data-sidebar]) .chip:empty { display: none; }
+:host([data-sidebar]) .track { margin-top: 7px; }
 :host([data-sidebar]) .close {
   position: absolute;
   top: 6px;
@@ -394,6 +401,14 @@ button:focus-visible { outline: 2px solid var(--fgColor-accent, #0969da); outlin
   }
 
   function ensureUi() {
+    // The script is injected on every github.com page so that Turbo
+    // (client-side) navigations into a run page are seen; only paint on an
+    // actual run page. This gate is what keeps the mutation-driven
+    // re-checks in watchNavigation from inserting the bar elsewhere.
+    if (!parseRunUrl() || !state.settings.enabled) {
+      teardownUi();
+      return null;
+    }
     if (state.hiddenForRun === state.runId) return null;
     if (state.ui && document.contains(state.ui.host)) return state.ui;
     state.ui = null;
@@ -781,6 +796,7 @@ button:focus-visible { outline: 2px solid var(--fgColor-accent, #0969da); outlin
 
   async function tick() {
     if (state.busy) return;
+    if (!parseRunUrl() || !state.settings.enabled) return;
     if (state.hiddenForRun === state.runId) return;
     state.busy = true;
     try {
