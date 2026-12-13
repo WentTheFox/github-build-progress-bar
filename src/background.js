@@ -297,7 +297,9 @@ async function refreshHistory(message) {
   if (!settings.enabled) return { ok: false, reason: 'disabled', error: 'The extension is disabled.' };
 
   const run = await getRunInfo(owner, repo, runId, message && message.attempt);
-  const cacheKey = [owner, repo, run.workflow_id, run.head_branch || '', run.event || '', settings.depth].join('|');
+  // The trailing version makes cached histories without per-run schedules
+  // expire immediately, so parallelism is learnt from the next refresh on.
+  const cacheKey = [owner, repo, run.workflow_id, run.head_branch || '', run.event || '', settings.depth, 'schedules-v1'].join('|');
   const cache = await loadCache();
   const cached = cache[cacheKey];
 
@@ -313,6 +315,7 @@ async function refreshHistory(message) {
 
   const jobs = {};
   const totals = [];
+  const schedules = [];
   let warning = null;
 
   for (const past of selected) {
@@ -320,19 +323,42 @@ async function refreshHistory(message) {
       const payload = await apiFetch(
         '/repos/' + owner + '/' + repo + '/actions/runs/' + past.id + '/jobs?per_page=100&filter=all'
       );
+      // run_started_at follows the current attempt, while created_at stays at
+      // the original run: a rerun would otherwise look hours old. Schedule
+      // offsets are relative to the same instant as the run total.
+      const startedAt = past.run_started_at || past.created_at;
+      const runStartMs = startedAt ? Date.parse(startedAt) : NaN;
+
       const perRun = {};
+      const scheduleJobs = {};
       for (const job of payload.jobs || []) {
         if (job.status !== 'completed' || job.conclusion !== 'success') continue;
         if (!job.started_at || !job.completed_at) continue;
         const seconds = (Date.parse(job.completed_at) - Date.parse(job.started_at)) / 1000;
         if (!Number.isFinite(seconds) || seconds <= 0) continue;
         perRun[job.name] = (perRun[job.name] || 0) + seconds;
+
+        // Keep when each job ran, not just how long: the estimator infers
+        // which jobs ran in parallel from these overlaps. Repeated names
+        // (reusable workflows) keep their overall span.
+        if (Number.isFinite(runStartMs)) {
+          const start = Math.round((Date.parse(job.started_at) - runStartMs) / 1000);
+          const finish = Math.round((Date.parse(job.completed_at) - runStartMs) / 1000);
+          if (Number.isFinite(start) && Number.isFinite(finish) && finish > start) {
+            const existing = scheduleJobs[job.name];
+            const spanStart = existing ? Math.min(existing.start, start) : start;
+            const spanFinish = existing ? Math.max(existing.finish, finish) : finish;
+            scheduleJobs[job.name] = {
+              start: spanStart,
+              finish: spanFinish,
+              duration: spanFinish - spanStart
+            };
+          }
+        }
       }
       for (const [name, seconds] of Object.entries(perRun)) addSample(jobs, name, seconds);
+      if (Object.keys(scheduleJobs).length) schedules.push({ jobs: scheduleJobs });
 
-      // run_started_at follows the current attempt, while created_at stays at
-      // the original run: a rerun would otherwise look hours old.
-      const startedAt = past.run_started_at || past.created_at;
       if (startedAt && past.updated_at) {
         const total = (Date.parse(past.updated_at) - Date.parse(startedAt)) / 1000;
         if (Number.isFinite(total) && total > 0) totals.push(Math.round(total));
@@ -351,6 +377,7 @@ async function refreshHistory(message) {
     jobCount: Object.keys(jobs).length,
     jobs,
     totals,
+    schedules,
     warning
   };
 

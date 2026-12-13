@@ -207,6 +207,122 @@ test('percent, ETA and expected total always agree', () => {
   }
 });
 
+test('parallel jobs inferred from past schedules overlap, not add up', () => {
+  // lint -> (chrome, firefox in parallel), the shape of a matrix leg pair.
+  const schedule = (lint, chrome, firefox) => ({
+    jobs: {
+      lint: { start: 0, duration: lint },
+      chrome: { start: lint + 2, duration: chrome },
+      firefox: { start: lint + 2, duration: firefox }
+    }
+  });
+  const history = {
+    jobs: { lint: [100], chrome: [200], firefox: [240] },
+    totals: [340],
+    schedules: [schedule(100, 200, 240), schedule(110, 190, 230), schedule(90, 210, 250)]
+  };
+
+  const bothHalfway = run(
+    [
+      { key: 'lint', name: 'lint', status: 'completed', conclusion: 'success' },
+      { key: 'chrome', name: 'chrome', status: 'in_progress', startedAt: iso(100 * 1000) },
+      { key: 'firefox', name: 'firefox', status: 'in_progress', startedAt: iso(100 * 1000) }
+    ],
+    history
+  );
+  // Critical path: 100s of lint done, then max(200, 240) - 100 left = 140s.
+  assert.equal(bothHalfway.remainingSeconds, 140);
+  assert.ok(Math.abs(bothHalfway.percent - (1 - 140 / 340)) < 0.01);
+
+  // The shorter parallel leg finishing must not move the ETA: the run is
+  // still gated by firefox at the same instant.
+  const shorterDone = run(
+    [
+      { key: 'lint', name: 'lint', status: 'completed', conclusion: 'success' },
+      { key: 'chrome', name: 'chrome', status: 'completed', conclusion: 'success' },
+      { key: 'firefox', name: 'firefox', status: 'in_progress', startedAt: iso(100 * 1000) }
+    ],
+    history
+  );
+  assert.equal(shorterDone.remainingSeconds, 140);
+});
+
+test('a queued job after parallel jobs waits for the longest branch', () => {
+  const result = run(
+    [
+      { key: 'b', name: 'b', status: 'in_progress', startedAt: iso(50 * 1000) },
+      { key: 'c', name: 'c', status: 'in_progress', startedAt: iso(50 * 1000) },
+      { key: 'd', name: 'd', status: 'queued', needs: ['b', 'c'] }
+    ],
+    { jobs: { b: [100], c: [100], d: [50] }, totals: [150] }
+  );
+
+  assert.equal(result.remainingSeconds, 100);
+  assert.ok(Math.abs(result.percent - (1 - 100 / 150)) < 0.01);
+});
+
+test('a wide parallel matrix halfway has half the ETA left', () => {
+  const jobs = [];
+  const historyJobs = {};
+  const scheduleJobs = {};
+  for (let i = 0; i < 10; i += 1) {
+    jobs.push({ key: 'm' + i, name: 'm' + i, status: 'in_progress', startedAt: iso(300 * 1000) });
+    historyJobs['m' + i] = [600];
+    scheduleJobs['m' + i] = { start: 0, duration: 600 };
+  }
+
+  const result = run(jobs, { jobs: historyJobs, totals: [600], schedules: [{ jobs: scheduleJobs }] });
+  assert.equal(result.remainingSeconds, 300);
+  assert.equal(result.percent, 0.5);
+});
+
+test('jobs already running together are not chained sequentially', () => {
+  // No schedule/needs information: the fallback is a sequential chain, but
+  // a and b started at the same time in this run, so a cannot gate b.
+  const result = run(
+    [
+      { key: 'a', name: 'a', status: 'in_progress', startedAt: iso(50 * 1000) },
+      { key: 'b', name: 'b', status: 'in_progress', startedAt: iso(50 * 1000) },
+      { key: 'c', name: 'c', status: 'queued' }
+    ],
+    { jobs: { a: [100], b: [100], c: [100] }, totals: [200] }
+  );
+
+  // Critical path is b -> c: 50s left of b, then 100s of c.
+  assert.equal(result.remainingSeconds, 150);
+});
+
+test('without schedule information the calibration still scales parallel work', () => {
+  // Same shape as the inferred-schedules test but no history timings: the
+  // sequential fallback must not floor the ETA at the raw sum of both
+  // parallel remainders (240s); the median total scales it down instead,
+  // while the longest running job (140s) remains a floor.
+  const result = run(
+    [
+      { key: 'lint', name: 'lint', status: 'completed', conclusion: 'success' },
+      { key: 'chrome', name: 'chrome', status: 'in_progress', startedAt: iso(100 * 1000) },
+      { key: 'firefox', name: 'firefox', status: 'in_progress', startedAt: iso(100 * 1000) }
+    ],
+    { jobs: { lint: [100], chrome: [200], firefox: [240] }, totals: [340] }
+  );
+
+  assert.ok(result.remainingSeconds < 240, 'raw sequential sum must not be the ETA');
+  assert.ok(result.remainingSeconds >= 140, 'longest running job still floors the ETA');
+});
+
+test('cyclic dependency claims fall back instead of hanging', () => {
+  const result = run(
+    [
+      { key: 'a', name: 'a', status: 'queued', needs: ['b'] },
+      { key: 'b', name: 'b', status: 'queued', needs: ['a'] }
+    ],
+    { jobs: { a: [100], b: [100] }, totals: [200] }
+  );
+
+  assert.equal(result.remainingSeconds, 200);
+  assert.equal(result.percent, 0);
+});
+
 test('formatDuration is compact and stable', () => {
   assert.equal(estimate.formatDuration(0), '0s');
   assert.equal(estimate.formatDuration(8), '8s');

@@ -113,7 +113,9 @@
         slug: job.jobId || null,
         status: normalizeStatus(job.status),
         conclusion: normalizeConclusion(job.conclusion),
-        href: job.href || null
+        href: job.href || null,
+        started_at: job.startedAt || job.started_at || null,
+        completed_at: job.completedAt || job.completed_at || null
       });
     }
 
@@ -194,6 +196,9 @@
         status,
         conclusion,
         started_at: startedAt,
+        completed_at: startedAt && durationSeconds != null
+          ? new Date(Date.parse(startedAt) + durationSeconds * 1000).toISOString()
+          : null,
         duration_seconds: durationSeconds
       });
     }

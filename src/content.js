@@ -37,8 +37,11 @@
     historyNote: '',
     historyWarning: '',
     seen: new Map(),
+    estimate: null,
+    estimateAt: null,
     settings: { enabled: true, pollSeconds: 15 },
     timer: null,
+    localTimer: null,
     busy: false,
     url: '',
     ui: null,
@@ -362,6 +365,8 @@ button:focus-visible { outline: 2px solid var(--fgColor-accent, #0969da); outlin
       fill,
       details,
       facts,
+      elapsedFact: null,
+      leftFact: null,
       joblist,
       note,
       warn,
@@ -511,14 +516,20 @@ button:focus-visible { outline: 2px solid var(--fgColor-accent, #0969da); outlin
     if (!refs || !result) return;
 
     refs.facts.textContent = '';
+    refs.elapsedFact = null;
+    refs.leftFact = null;
     if (result.expectedTotalSeconds != null) {
       refs.facts.appendChild(fact('Expected total', '~' + estimator.formatDuration(result.expectedTotalSeconds)));
     }
     if (result.elapsedSeconds != null) {
-      refs.facts.appendChild(fact('Elapsed', estimator.formatDuration(result.elapsedSeconds)));
+      const elapsedFact = fact('Elapsed', estimator.formatDuration(result.elapsedSeconds));
+      refs.elapsedFact = elapsedFact.querySelector('strong');
+      refs.facts.appendChild(elapsedFact);
     }
     if (result.state !== 'completed' && result.remainingSeconds != null) {
-      refs.facts.appendChild(fact('Estimated left', '~' + estimator.formatDuration(result.remainingSeconds)));
+      const leftFact = fact('Estimated left', '~' + estimator.formatDuration(result.remainingSeconds));
+      refs.leftFact = leftFact.querySelector('strong');
+      refs.facts.appendChild(leftFact);
     }
     refs.facts.appendChild(fact('Jobs', result.counts.completed + ' done · ' + result.counts.running + ' running · ' + result.counts.queued + ' queued'));
     if (result.hasHistory) {
@@ -563,6 +574,46 @@ button:focus-visible { outline: 2px solid var(--fgColor-accent, #0969da); outlin
 
     setStatusText(refs.note, state.historyNote);
     setStatusText(refs.warn, state.historyWarning);
+  }
+
+  /**
+   * Local 1s countdown between polls. The estimate is reconciled against
+   * GitHub every `pollSeconds`; in between, the ETA simply ticks down from
+   * the last reconciled value (and the bar advances with it, derived the
+   * same way the estimator derives the percentage). Only the header texts
+   * and fill are touched, plus the elapsed/left facts if details are open;
+   * the per-job list is refreshed on the next poll. Hitting zero just
+   * waits at 0s for the next reconciliation.
+   */
+  function tickLocalCountdown() {
+    if (document.hidden) return;
+    const refs = state.ui;
+    const result = state.estimate;
+    if (!refs || !result || !document.contains(refs.host)) return;
+
+    const elapsedSec = state.estimateAt ? Math.max(0, (Date.now() - state.estimateAt) / 1000) : 0;
+
+    if (result.state !== 'completed' && result.elapsedSeconds != null && refs.elapsedFact) {
+      setStatusText(refs.elapsedFact, estimator.formatDuration(result.elapsedSeconds + elapsedSec));
+    }
+
+    if (result.state !== 'running' || result.indeterminate || result.remainingSeconds == null) return;
+
+    const localRemaining = Math.max(0, result.remainingSeconds - elapsedSec);
+    const cap = (estimator.DEFAULTS && estimator.DEFAULTS.overallCap) || 0.995;
+    const localPercent = result.expectedTotalSeconds > 0
+      ? Math.min(cap, Math.max(0, 1 - localRemaining / result.expectedTotalSeconds))
+      : result.percent;
+    const pct = Math.floor(localPercent * 100);
+
+    setStatusText(refs.eta, '~' + estimator.formatDuration(localRemaining) + ' left');
+    setStatusText(refs.pct, pct + '%');
+    refs.fill.style.width = pct + '%';
+    refs.track.setAttribute('aria-valuenow', String(pct));
+    refs.track.setAttribute('aria-valuetext', pct + '% estimated');
+    if (refs.leftFact) {
+      setStatusText(refs.leftFact, '~' + estimator.formatDuration(localRemaining));
+    }
   }
 
   /* --------------------------------------------------------------- data ---- */
@@ -681,6 +732,7 @@ button:focus-visible { outline: 2px solid var(--fgColor-accent, #0969da); outlin
         fetchedAt: Date.now(),
         source: 'page',
         jobs: (state.history && state.history.jobs) || {},
+        schedules: (state.history && state.history.schedules) || [],
         totals
       };
       state.historyAt = Date.now();
@@ -713,12 +765,15 @@ button:focus-visible { outline: 2px solid var(--fgColor-accent, #0969da); outlin
       }
       if (job.status === 'completed' && !state.seen.has(job.key)) state.seen.set(job.key, now);
 
+      const completedAt = (card && card.completed_at) || job.completed_at || null;
+
       return {
         key: job.key,
         name: job.name,
         status: job.status,
         conclusion: job.conclusion,
         startedAt,
+        completedAt,
         firstSeenAt
       };
     });
@@ -766,13 +821,17 @@ button:focus-visible { outline: 2px solid var(--fgColor-accent, #0969da); outlin
   }
 
   function recompute() {
+    const now = Date.now();
     state.estimate = estimator.estimateProgress({
       jobs: buildJobInputs(),
       history: state.history,
       runCreatedAt: state.runCreatedAt,
       runUpdatedAt: state.runUpdatedAt,
-      now: Date.now()
+      now
     });
+    // Anchor for the local 1s countdown: the ETA ticks down from this
+    // reconciled estimate until the next poll replaces it.
+    state.estimateAt = now;
 
     render();
   }
@@ -786,12 +845,18 @@ button:focus-visible { outline: 2px solid var(--fgColor-accent, #0969da); outlin
       if (document.hidden) return;
       tick();
     }, seconds * 1000);
+    // Local countdown: no network, just repaints the reconciled ETA.
+    state.localTimer = setInterval(tickLocalCountdown, 1000);
   }
 
   function stopTimer() {
     if (state.timer) {
       clearInterval(state.timer);
       state.timer = null;
+    }
+    if (state.localTimer) {
+      clearInterval(state.localTimer);
+      state.localTimer = null;
     }
   }
 
@@ -814,6 +879,7 @@ button:focus-visible { outline: 2px solid var(--fgColor-accent, #0969da); outlin
     state.historyWarning = '';
     state.seen = new Map();
     state.estimate = null;
+    state.estimateAt = null;
     state.hiddenForRun = readSession(sessionKey('hidden')) === '1' ? state.runId : null;
     teardownUi();
   }

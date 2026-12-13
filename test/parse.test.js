@@ -141,6 +141,23 @@ test('parseGraphJobCards reads status, times and names', () => {
   assert.equal(cards[2].duration_seconds, 2);
 });
 
+test('parseGraphJobCards derives completed_at from start plus duration', () => {
+  const html = `
+<streaming-graph-job data-concluded="true" data-job-id="build">
+  <a>
+    <svg aria-label="completed successfully: "></svg>
+    <span data-target="streaming-graph-job.name">build</span>
+    <div class="flex-self-baseline text-small color-fg-muted flex-shrink-0 pl-1">
+      <relative-time format="elapsed" datetime="2026-12-09T03:55:33Z"></relative-time>
+      1m 4s
+    </div>
+  </a>
+</streaming-graph-job>`;
+  const cards = parse.parseGraphJobCards(html);
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].completed_at, '2026-12-09T03:56:37.000Z');
+});
+
 test('parseRunPage extracts trigger time, attempt and links', () => {
   const html = `
     <span>Triggered via pull request

@@ -61,9 +61,12 @@ The estimator (`src/lib/estimate.js`) then:
 
 1. Gives every job an expected duration: median of its own history, then the median of its base name (`test (ubuntu)` → `test`), then the median of all jobs, then a 45 s default.
 2. Weights jobs by that duration, so a 20-minute job moves the bar more than a 30-second one.
-3. Counts finished jobs as 100 %, running jobs as `elapsed / expected` (capped at 97 %), queued jobs as 0 %, and converts the weighted work that is left into wall-clock seconds using the median duration of past runs (which absorbs queueing and parallelism).
-4. Never reports less time remaining than the longest running job still needs, so one slow job at the end of a wide matrix cannot be hidden by the many short jobs that already finished.
-5. Derives the percentage from that same remaining time, so the bar, the ETA and the expected total always agree, and stretches the expected total if a run overruns instead of pinning the ETA to 0 s.
+3. Counts finished jobs as 100 %, running jobs as `elapsed / expected` (capped at 97 %), queued jobs as 0 %.
+4. Works out the remaining time as the critical path through the job graph, not the sum of all remaining work: jobs that ran in parallel in previous runs (learnt from their start-time overlaps, which the history sampler now records) overlap instead of adding up, and a dependent job waits for the longest parallel branch before it. Jobs already running at the same time in the live run are never treated as depending on each other. With no schedule information the model falls back to treating jobs as sequential.
+5. Calibrates that critical path towards the median wall-clock duration of past runs (which also absorbs queueing), but never reports less than the raw critical path itself, so one slow job at the end of a wide matrix cannot be hidden by the many short jobs that already finished.
+6. Derives the percentage from that same remaining time, so the bar, the ETA and the expected total always agree, and stretches the expected total if a run overruns instead of pinning the ETA to 0 s.
+
+Between polls (every 15 s by default) the ETA counts down locally, once a second and with no network traffic; each poll reconciles it against GitHub's live statuses.
 
 Skipped and cancelled jobs are given a negligible weight so they do not make a run jump to 100 %.
 
